@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Freshness and recent outages for the independent AC Transit data pipeline.">
+  <title>Data pipeline status | AC Transit Performance</title>
+  <link rel="canonical" href="https://ac-transit.com/status/">
+  <link rel="stylesheet" href="../styles.css?v=api-health-v2">
+  <link rel="stylesheet" href="../theme.css?v=act-brand-prototype-v4">
+  <link rel="stylesheet" href="status.css">
+  <script src="../independence-notice.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+  <script src="../lib.js?v=api-health-v2" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body class="pipeline-status-page">
+  <header>
+    <div class="header-body">
+      <h1>Data pipeline status</h1>
+      <p class="status-intro">Check when vehicle locations, ridership, and the published KPI comparison last updated.</p>
+    </div>
+    <nav class="header-nav" aria-label="More AC Transit data">
+      <a href="../">Live map</a>
+      <a href="../weekly/">Weekly performance</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="status-overview" id="status-overview" aria-labelledby="status-summary">
+      <div role="status">
+        <h2 id="status-summary">Checking data pipeline status…</h2>
+        <p id="status-checked"></p>
+      </div>
+      <div class="status-grid" id="status-checks"></div>
+      <noscript><p>Enable JavaScript to load the latest public status snapshot.</p></noscript>
+    </section>
+
+    <section class="status-history" aria-labelledby="recovery-heading" id="status-history" hidden>
+      <h2 id="recovery-heading">Recent recoveries</h2>
+      <p id="status-no-recoveries" hidden>No recoveries have been recorded yet.</p>
+      <ul id="status-recoveries"></ul>
+    </section>
+
+    <details class="status-feed-detail" id="feed-detail">
+      <summary>Seven-day realtime feed health</summary>
+      <p id="feed-message" role="status" hidden></p>
+      <section id="api-health-section" class="api-health-section" hidden aria-labelledby="feed-health-heading">
+        <div class="api-health-heading">
+          <div>
+            <h2 id="feed-health-heading">Upstream API availability</h2>
+            <p class="muted">A scheduled minute is available when the feed returns a usable response.</p>
+          </div>
+          <span id="api-health-window" class="api-health-window"></span>
+        </div>
+        <div id="api-health-cards" class="api-health-card-grid"></div>
+        <div id="api-health-chart-card" class="api-health-chart-card">
+          <div class="api-health-chart-heading">
+            <h3>Response time over time</h3>
+            <div id="api-health-controls" class="hm-controls api-health-controls">
+              <label><input type="radio" name="api-health-percentile" value="p50"> Median</label>
+              <label><input type="radio" name="api-health-percentile" value="p95" checked> p95</label>
+              <label><input type="radio" name="api-health-percentile" value="p99"> p99</label>
+            </div>
+          </div>
+          <div class="api-health-chart-canvas"><canvas id="api-health-chart" aria-label="Hourly response latency for vehicle locations and ridership" role="img"></canvas></div>
+        </div>
+      </section>
+    </details>
+
+    <p class="status-methodology">This page checks published files every 15 minutes. Vehicle and ridership snapshots become stale after 10 minutes, and published KPIs after 48 hours. Brief outages can fall between checks. Times are Pacific.</p>
+  </main>
+
+  <footer><a href="https://kuanbutts.com/">A project by Kuan Butts</a></footer>
+  <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "0e36b12e46b04a69b5e9ff6883f6d23d"}'></script><!-- End Cloudflare Web Analytics -->
+</body>
+</html>

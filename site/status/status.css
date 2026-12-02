@@ -1,0 +1,57 @@
+.status-intro { max-width: 68ch; margin-bottom: 0; }
+
+.status-overview {
+  --status-accent: var(--act-green);
+  border: 1px solid #c9d6cf;
+  border-top: 5px solid var(--status-accent);
+  background: #f4f8f5;
+  padding: clamp(16px, 3vw, 28px);
+}
+
+.status-overview[data-state="stale"] { --status-accent: var(--act-danger); }
+.status-overview[data-state="unknown"] { --status-accent: #8a5a00; }
+.status-overview h2 { margin: 0; }
+#status-checked { margin: 6px 0 0; color: var(--act-muted); }
+#status-checked:empty { display: none; }
+
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.status-grid:not(:empty) { margin-top: 20px; }
+.status-card {
+  background: white;
+  border: 1px solid #d5ded8;
+  padding: 16px;
+  min-width: 0;
+}
+.status-card h3 { font-size: 1.125rem; margin: 0 0 8px; }
+.status-card .api-health-status { display: inline-block; font-size: .875rem; white-space: normal; }
+.status-card dl { margin: 14px 0 0; }
+.status-card dt { color: var(--act-muted); font-size: .875rem; }
+.status-card dd { margin: 0 0 8px; overflow-wrap: anywhere; }
+.status-card dd:last-child { margin-bottom: 0; }
+
+.status-history h2 { margin: 0 0 10px; }
+#status-recoveries { list-style: none; margin: 0; padding: 0; }
+#status-recoveries li { border-bottom: 1px solid #d5ded8; padding: 10px 0; }
+#status-recoveries li:last-child { border-bottom: 0; }
+#status-recoveries span { display: block; color: var(--act-muted); }
+
+.status-feed-detail {
+  border-block: 1px solid #d5ded8;
+  margin-top: 28px;
+}
+.status-feed-detail summary {
+  color: var(--act-green-dark);
+  cursor: pointer;
+  font-weight: 700;
+  padding: 12px 0;
+}
+.status-feed-detail .api-health-section { margin: 0 0 16px; }
+.status-methodology { max-width: 68ch; margin-top: 20px; font-size: .9375rem; color: var(--act-muted); }
+
+@media (max-width: 720px) {
+  .status-grid { grid-template-columns: 1fr; }
+}

@@ -143,6 +143,11 @@ or one older than 48 hours. The 15-minute API health job checks when the
 published KPI snapshot was last written. Individual scraper 5xx responses are
 visible on the dashboard.
 
+The public [Data pipeline status](https://ac-transit.com/status/) page reads
+`stats/status/latest.json` from the cache bucket. The existing API health job
+checks publication times for vehicle, ridership, and KPI snapshots every
+15 minutes and retains the 20 most recent recoveries it detects.
+
 ## Deploy
 
 One-time prerequisites: `gcloud auth login`, `gcloud auth application-default login`,

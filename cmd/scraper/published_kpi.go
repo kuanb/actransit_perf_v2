@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,8 +10,6 @@ import (
 	"sort"
 	"strconv"
 	"time"
-
-	"cloud.google.com/go/storage"
 )
 
 const (
@@ -47,18 +44,6 @@ type publishedKPIRaw struct {
 type publishedChart struct {
 	ID   string                       `json:"Id"`
 	Data []map[string]json.RawMessage `json:"Data"`
-}
-
-func emitPublishedKPILastPublication(ctx context.Context) error {
-	attrs, err := gcsClient.Bucket(bucketName).Object(publishedKPILatestKey).Attrs(ctx)
-	var publishedAt int64
-	switch {
-	case err == nil:
-		publishedAt = attrs.Created.Unix()
-	case !errors.Is(err, storage.ErrObjectNotExist):
-		return fmt.Errorf("read published KPI snapshot metadata: %w", err)
-	}
-	return emitGaugeInt(ctx, publishedKPILastPublication, publishedAt)
 }
 
 func refreshPublishedKPIs(ctx context.Context) (*publishedKPIStats, error) {

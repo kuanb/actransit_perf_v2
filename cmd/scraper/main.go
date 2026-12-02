@@ -428,11 +428,7 @@ func handleGenerateWeeklyStats(w http.ResponseWriter, r *http.Request) {
 
 func handleGenerateAPIHealth(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	metricCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	if err := emitPublishedKPILastPublication(metricCtx); err != nil {
-		slog.Error("measure published KPI snapshot freshness failed", "err", err)
-	}
-	cancel()
+	refreshPipelineStatus(r.Context())
 
 	stats, err := generateCurrentAPIHealth(r.Context(), start)
 	if err != nil {
@@ -768,7 +764,11 @@ func updateHistory(ctx context.Context, newest []byte) error {
 }
 
 func writeObject(ctx context.Context, key string, data []byte) error {
-	w := gcsClient.Bucket(bucketName).Object(key).NewWriter(ctx)
+	return writeJSONToObject(ctx, gcsClient.Bucket(bucketName).Object(key), data)
+}
+
+func writeJSONToObject(ctx context.Context, object *storage.ObjectHandle, data []byte) error {
+	w := object.NewWriter(ctx)
 	w.ContentType = "application/json"
 	// GCS defaults to Cache-Control: public, max-age=3600 on publicly-readable
 	// objects, which made latest.json serve stale via the public URL despite
