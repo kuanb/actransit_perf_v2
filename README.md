@@ -130,6 +130,19 @@ directly via HTTPS, with permissive CORS for browsers:
 - **Alerts:** Cloud Monitoring → email
 - **IaC:** Terraform (state in GCS)
 
+## Scraper monitoring
+
+The [Cloud Monitoring dashboard](https://console.cloud.google.com/monitoring/dashboards/custom/ee810a0e-ef1b-433e-923b-b9cceac8e4c4?project=transit-203605)
+shows scraper alerts, KPI snapshot age, request errors, and pipeline metrics.
+Turn on **Show closed alerts** in the Scraper alerts widget to see which
+incidents recovered in the selected time range.
+
+Scraper emails link to the dashboard and report 10 minutes without a
+successful vehicle or ridership scrape, or a missing published KPI snapshot
+or one older than 48 hours. The 15-minute API health job checks when the
+published KPI snapshot was last written. Individual scraper 5xx responses are
+visible on the dashboard.
+
 ## Deploy
 
 One-time prerequisites: `gcloud auth login`, `gcloud auth application-default login`,

@@ -428,6 +428,12 @@ func handleGenerateWeeklyStats(w http.ResponseWriter, r *http.Request) {
 
 func handleGenerateAPIHealth(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
+	metricCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	if err := emitPublishedKPILastPublication(metricCtx); err != nil {
+		slog.Error("measure published KPI snapshot freshness failed", "err", err)
+	}
+	cancel()
+
 	stats, err := generateCurrentAPIHealth(r.Context(), start)
 	if err != nil {
 		slog.Error("generate-api-health failed", "err", err)

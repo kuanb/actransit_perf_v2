@@ -1,10 +1,76 @@
+locals {
+  # Keep the dashboard address stable since the dashboard also depends on the policies.
+  scraper_dashboard_id  = "ee810a0e-ef1b-433e-923b-b9cceac8e4c4"
+  scraper_dashboard_url = "https://console.cloud.google.com/monitoring/dashboards/custom/${local.scraper_dashboard_id}?project=${var.project_id}"
+}
+
 resource "google_monitoring_dashboard" "scraper" {
   dashboard_json = jsonencode({
+    name        = "projects/${data.google_project.current.number}/dashboards/${local.scraper_dashboard_id}"
     displayName = "actransit-scraper"
     mosaicLayout = {
       columns = 12
       tiles = [
         {
+          width  = 12
+          height = 5
+          widget = {
+            title = "Scraper alerts"
+            incidentList = {
+              policyNames = [
+                "alertPolicies/${basename(google_monitoring_alert_policy.scrape_absent.name)}",
+                "alertPolicies/${basename(google_monitoring_alert_policy.scrape_ridership_absent.name)}",
+                "alertPolicies/${basename(google_monitoring_alert_policy.published_kpi_stale.name)}",
+              ]
+            }
+          }
+        },
+        {
+          yPos   = 5
+          width  = 6
+          height = 5
+          widget = {
+            alertChart = { name = google_monitoring_alert_policy.scrape_absent.name }
+          }
+        },
+        {
+          xPos   = 6
+          yPos   = 5
+          width  = 6
+          height = 5
+          widget = {
+            title = "Published KPI snapshot age"
+            xyChart = {
+              dataSets = [
+                {
+                  plotType = "LINE"
+                  timeSeriesQuery = {
+                    prometheusQuery = "(time() - (${local.published_kpi_last_publication} > 0)) / 3600"
+                  }
+                },
+              ]
+              thresholds = [{ value = 48, label = "48-hour alert threshold" }]
+              yAxis      = { label = "hours", scale = "LINEAR" }
+            }
+          }
+        },
+        {
+          yPos   = 10
+          width  = 12
+          height = 6
+          widget = {
+            title = "Scraper errors by request and handler"
+            logsPanel = {
+              filter = <<-EOT
+                resource.type="cloud_run_revision"
+                resource.labels.service_name="actransit-scraper"
+                (httpRequest.status>=500 OR jsonPayload.level="ERROR" OR severity>=ERROR)
+              EOT
+            }
+          }
+        },
+        {
+          yPos   = 16
           width  = 6
           height = 4
           widget = {
@@ -25,6 +91,7 @@ resource "google_monitoring_dashboard" "scraper" {
         },
         {
           xPos   = 6
+          yPos   = 16
           width  = 6
           height = 4
           widget = {
@@ -48,7 +115,7 @@ resource "google_monitoring_dashboard" "scraper" {
           }
         },
         {
-          yPos   = 4
+          yPos   = 20
           width  = 12
           height = 6
           widget = {
@@ -82,7 +149,7 @@ resource "google_monitoring_dashboard" "scraper" {
           }
         },
         {
-          yPos   = 10
+          yPos   = 26
           width  = 12
           height = 6
           widget = {
@@ -144,7 +211,7 @@ resource "google_monitoring_dashboard" "scraper" {
           }
         },
         {
-          yPos   = 16
+          yPos   = 32
           width  = 6
           height = 6
           widget = {
@@ -176,7 +243,7 @@ resource "google_monitoring_dashboard" "scraper" {
         },
         {
           xPos   = 6
-          yPos   = 16
+          yPos   = 32
           width  = 6
           height = 6
           widget = {
