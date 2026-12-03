@@ -47,7 +47,13 @@ type apiHealthSourceStats struct {
 	LongestOutageMinutes   int64             `json:"longest_outage_minutes"`
 	LongestOutageStartedAt *time.Time        `json:"longest_outage_started_at,omitempty"`
 	LongestOutageEndedAt   *time.Time        `json:"longest_outage_ended_at,omitempty"`
+	Outages                []apiHealthOutage `json:"outages"`
 	Buckets                []apiHealthBucket `json:"buckets"`
+}
+
+type apiHealthOutage struct {
+	StartedAt time.Time `bigquery:"started_at" json:"started_at"`
+	EndedAt   time.Time `bigquery:"ended_at" json:"ended_at"`
 }
 
 type apiHealthBucket struct {
@@ -84,6 +90,7 @@ type apiHealthAggregateRow struct {
 	LongestOutageMinutes   bigquery.NullInt64     `bigquery:"longest_outage_minutes"`
 	LongestOutageStartedAt bigquery.NullTimestamp `bigquery:"longest_outage_started_at"`
 	LongestOutageEndedAt   bigquery.NullTimestamp `bigquery:"longest_outage_ended_at"`
+	Outages                []apiHealthOutage      `bigquery:"outages"`
 }
 
 func queryAPIHealthStats(ctx context.Context, periodStart, periodEnd civil.Date) (*apiHealthStats, error) {
@@ -164,14 +171,15 @@ func queryAPIHealthStatsWindow(ctx context.Context, periodStart, periodEnd civil
 		  FROM marked_minutes
 		  WHERE NOT successful
 		  GROUP BY source, outage_group
-		), longest_outages AS (
+		), outage_summary AS (
 		  SELECT
 		    source,
 		    ARRAY_AGG(
 		      STRUCT(outage_minutes, outage_start, outage_end)
 		      ORDER BY outage_minutes DESC, outage_start DESC
 		      LIMIT 1
-		    )[OFFSET(0)] AS outage
+		    )[OFFSET(0)] AS longest,
+		    ARRAY_AGG(STRUCT(outage_start AS started_at, outage_end AS ended_at) ORDER BY outage_start) AS outages
 		  FROM outage_runs
 		  GROUP BY source
 		), availability AS (
@@ -213,12 +221,13 @@ func queryAPIHealthStatsWindow(ctx context.Context, periodStart, periodEnd civil
 		    COALESCE(totals.other_error_count, 0) AS other_error_count,
 		    availability.expected_polls,
 		    availability.successful_polls,
-		    COALESCE(longest.outage.outage_minutes, 0) AS longest_outage_minutes,
-		    longest.outage.outage_start AS longest_outage_started_at,
-		    longest.outage.outage_end AS longest_outage_ended_at
+		    COALESCE(incidents.longest.outage_minutes, 0) AS longest_outage_minutes,
+		    incidents.longest.outage_start AS longest_outage_started_at,
+		    incidents.longest.outage_end AS longest_outage_ended_at,
+		    incidents.outages AS outages
 		  FROM availability
 		  LEFT JOIN request_totals AS totals USING (source)
-		  LEFT JOIN longest_outages AS longest USING (source)
+		  LEFT JOIN outage_summary AS incidents USING (source)
 
 		  UNION ALL
 
@@ -240,7 +249,8 @@ func queryAPIHealthStatsWindow(ctx context.Context, periodStart, periodEnd civil
 		    CAST(NULL AS INT64) AS successful_polls,
 		    CAST(NULL AS INT64) AS longest_outage_minutes,
 		    CAST(NULL AS TIMESTAMP) AS longest_outage_started_at,
-		    CAST(NULL AS TIMESTAMP) AS longest_outage_ended_at
+		    CAST(NULL AS TIMESTAMP) AS longest_outage_ended_at,
+		    ARRAY<STRUCT<started_at TIMESTAMP, ended_at TIMESTAMP>>[] AS outages
 		  FROM requests
 		  GROUP BY source, hour_start
 		)
@@ -463,6 +473,7 @@ func assembleAPIHealthStats(periodStart, periodEnd civil.Date, rows []apiHealthA
 			source.OtherErrorCount = row.OtherErrorCount
 			if row.ExpectedPolls.Valid {
 				source.ExpectedPolls = row.ExpectedPolls.Int64
+				source.Outages = append([]apiHealthOutage{}, row.Outages...)
 			}
 			if row.SuccessfulPolls.Valid {
 				source.SuccessfulPolls = row.SuccessfulPolls.Int64

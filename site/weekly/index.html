@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AC Transit weekly performance</title>
-  <link rel="stylesheet" href="../styles.css?v=weekly-grid-v2">
+  <link rel="stylesheet" href="../styles.css?v=api-health-outages">
   <link rel="stylesheet" href="../theme.css?v=act-brand-prototype-v4">
   <script src="../independence-notice.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
@@ -160,7 +160,9 @@
           <label><input type="radio" name="api-health-percentile" value="p99"> p99</label>
         </div>
       </div>
-      <div class="api-health-chart-canvas"><canvas id="api-health-chart"></canvas></div>
+      <div class="api-health-chart-canvas"><canvas id="api-health-chart" aria-label="Response time by feed" aria-describedby="api-health-outage-note" role="img"></canvas></div>
+      <p class="muted api-health-outage-note" id="api-health-outage-note"></p>
+      <p class="api-health-outage-detail" id="api-health-outage-detail"></p>
     </div>
     <p class="muted api-health-methodology">Poll availability requires at least one HTTP 200 response with a usable payload in every scheduled minute; a missing attempt is unavailable. A consecutive outage of 10 minutes or more is marked <strong>Outage recorded</strong> even when the seven-day percentage remains high. Otherwise, health bands are <strong>Healthy</strong> ≥ 99.5% available, <strong>Degraded</strong> ≥ 95%, and <strong>Unhealthy</strong> below 95%. The rolling view refreshes every 15 minutes and excludes the newest unsettled minutes.</p>
   </section>
@@ -171,7 +173,7 @@
     </a>
   </footer>
 
-  <script src="../lib.js?v=api-health-v2"></script>
+  <script src="../lib.js?v=api-health-outages"></script>
   <script src="app.js?v=api-health-v2"></script>
   <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "0e36b12e46b04a69b5e9ff6883f6d23d"}'></script><!-- End Cloudflare Web Analytics -->
 </body>

@@ -108,28 +108,21 @@ async function loadPipelineStatus() {
   renderPipelineStatus(statusSnapshot, statusFetchFailed);
 }
 
-const feedDetail = document.getElementById("feed-detail");
-let feedLoading = false;
-feedDetail.addEventListener("toggle", async () => {
+async function loadFeedHealth() {
   const section = document.getElementById("api-health-section");
-  if (!feedDetail.open || !section.hidden || feedLoading) return;
   const message = document.getElementById("feed-message");
-  feedLoading = true;
-  message.hidden = false;
-  message.textContent = "Loading seven-day feed health…";
   try {
     renderAPIHealth(await fetchJSON(`${GCS_BASE}/stats/api-health/latest.json`));
-    message.textContent = section.hidden ? "Feed health data is unavailable." : "";
-    message.hidden = !section.hidden;
   } catch {
     section.hidden = true;
-    message.textContent = "Feed health data is unavailable.";
-  } finally {
-    feedLoading = false;
   }
-});
+  document.getElementById("api-health-window").hidden = section.hidden;
+  message.hidden = !section.hidden;
+  if (section.hidden) message.textContent = "Feed health data is unavailable.";
+}
 
 loadPipelineStatus();
+loadFeedHealth();
 setInterval(() => {
   if (document.hidden) return;
   if (statusSnapshot && Date.now() - Date.parse(statusSnapshot.checked_at) >= statusExpiresMs) {

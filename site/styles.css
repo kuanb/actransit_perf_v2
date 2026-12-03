@@ -752,6 +752,9 @@ footer a:hover {
 .api-health-chart-heading p { margin: 4px 0 0; }
 .api-health-controls { flex: 0 0 auto; margin: 0; }
 .api-health-chart-canvas { position: relative; height: 300px; margin-top: 12px; }
+.api-health-outage-note,
+.api-health-outage-detail { margin: 8px 0 0; font-size: .875rem; }
+.api-health-outage-detail:empty { display: none; }
 .api-health-methodology { margin: 12px 2px 0; }
 
 @media (max-width: 760px) {

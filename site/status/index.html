@@ -6,13 +6,13 @@
   <meta name="description" content="Freshness and recent outages for the independent AC Transit data pipeline.">
   <title>Data pipeline status | AC Transit Performance</title>
   <link rel="canonical" href="https://ac-transit.com/status/">
-  <link rel="stylesheet" href="../styles.css?v=api-health-v2">
+  <link rel="stylesheet" href="../styles.css?v=api-health-outages">
   <link rel="stylesheet" href="../theme.css?v=act-brand-prototype-v4">
   <link rel="stylesheet" href="status.css">
   <script src="../independence-notice.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
-  <script src="../lib.js?v=api-health-v2" defer></script>
-  <script src="app.js" defer></script>
+  <script src="../lib.js?v=api-health-outages" defer></script>
+  <script src="app.js?v=always-open" defer></script>
 </head>
 <body class="pipeline-status-page">
   <header>
@@ -42,17 +42,16 @@
       <ul id="status-recoveries"></ul>
     </section>
 
-    <details class="status-feed-detail" id="feed-detail">
-      <summary>Seven-day realtime feed health</summary>
-      <p id="feed-message" role="status" hidden></p>
-      <section id="api-health-section" class="api-health-section" hidden aria-labelledby="feed-health-heading">
-        <div class="api-health-heading">
-          <div>
-            <h2 id="feed-health-heading">Upstream API availability</h2>
-            <p class="muted">A scheduled minute is available when the feed returns a usable response.</p>
-          </div>
-          <span id="api-health-window" class="api-health-window"></span>
+    <section class="api-health-section" aria-labelledby="feed-health-heading">
+      <div class="api-health-heading">
+        <div>
+          <h2 id="feed-health-heading">Seven-day realtime feed health</h2>
+          <p class="muted">A scheduled minute is available when the upstream feed returns a usable response.</p>
         </div>
+        <span id="api-health-window" class="api-health-window" hidden></span>
+      </div>
+      <p id="feed-message" role="status">Loading seven-day feed health…</p>
+      <div id="api-health-section" hidden>
         <div id="api-health-cards" class="api-health-card-grid"></div>
         <div id="api-health-chart-card" class="api-health-chart-card">
           <div class="api-health-chart-heading">
@@ -63,10 +62,12 @@
               <label><input type="radio" name="api-health-percentile" value="p99"> p99</label>
             </div>
           </div>
-          <div class="api-health-chart-canvas"><canvas id="api-health-chart" aria-label="Hourly response latency for vehicle locations and ridership" role="img"></canvas></div>
+          <div class="api-health-chart-canvas"><canvas id="api-health-chart" aria-label="Hourly response latency for vehicle locations and ridership" aria-describedby="api-health-outage-note" role="img"></canvas></div>
+          <p class="muted api-health-outage-note" id="api-health-outage-note"></p>
+          <p class="api-health-outage-detail" id="api-health-outage-detail"></p>
         </div>
-      </section>
-    </details>
+      </div>
+    </section>
 
     <p class="status-methodology">This page checks published files every 15 minutes. Vehicle and ridership snapshots become stale after 10 minutes, and published KPIs after 48 hours. Brief outages can fall between checks. Times are Pacific.</p>
   </main>

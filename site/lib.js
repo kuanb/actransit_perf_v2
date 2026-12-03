@@ -258,51 +258,103 @@ function renderAPIHealth(health) {
       </article>`;
   }).join("");
 
-  const bucketKeys = Array.from(new Set(
-    sources.flatMap((source) => (source.buckets || []).map((bucket) => bucket.started_at))
-  )).sort();
+  const colors = { vehicle_locations: "#1971c2", ridership: "#b9620b" };
+  const feeds = sources.map((source, index) => {
+    const complete = Array.isArray(source.outages);
+    const windows = complete ? source.outages : [{
+      started_at: source.longest_outage_started_at,
+      ended_at: source.longest_outage_ended_at,
+    }];
+    return {
+      label: apiHealthSourceLabel(source.source),
+      color: colors[source.source] || ["#7c3aed", "#0f766e"][index % 2],
+      byTime: new Map((source.buckets || []).map(bucket => [Date.parse(bucket.started_at), bucket])),
+      complete,
+      outages: windows.map(window => ({ start: Date.parse(window.started_at), end: Date.parse(window.ended_at) }))
+        .filter(window => Number.isFinite(window.start) && window.end > window.start),
+    };
+  });
+  const bands = feeds.flatMap(feed => feed.outages.map(outage => ({ ...outage, color: feed.color, label: feed.label })));
+  const observedTimes = feeds.flatMap(feed => [...feed.byTime.keys()]).filter(Number.isFinite);
   const controls = document.getElementById("api-health-controls");
   const chartCard = document.getElementById("api-health-chart-card");
-  chartCard.hidden = bucketKeys.length === 0;
-  if (!bucketKeys.length) return;
+  chartCard.hidden = observedTimes.length === 0 && bands.length === 0;
+  if (chartCard.hidden) return;
 
-  const formatBucket = (value) => {
-    if (daily) {
-      const [year, month, day] = value.slice(0, 10).split("-").map(Number);
-      return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
-        .format(new Date(Date.UTC(year, month - 1, day)));
-    }
-    const date = new Date(value);
-    return new Intl.DateTimeFormat("en-US", {
-      weekday: health.period_start === health.period_end ? undefined : "short",
-      hour: "numeric",
-      timeZone: "America/Los_Angeles",
-    }).format(date);
+  const note = document.getElementById("api-health-outage-note");
+  const detail = document.getElementById("api-health-outage-detail");
+  const counts = feeds.filter(feed => feed.complete || feed.outages.length).map(feed =>
+    `${feed.label} ${apiHealthCountLabel(feed.outages.length, feed.complete ? "window" : "known window")}`
+  );
+  const partial = feeds.some(feed => !feed.complete);
+  note.textContent = bands.length
+    ? `Shaded bands mark missed-poll windows by feed color. ${counts.join(" · ")}. Hover or tap a band for times and duration.${partial ? " This report may show only the longest window per feed." : ""}`
+    : partial ? "This report doesn’t include outage windows." : "No missed-poll windows in this period.";
+
+  const hourMs = 60 * 60 * 1000;
+  const bucketMs = daily ? 24 * hourMs : hourMs;
+  const bucketTimes = [];
+  for (let t = Math.min(...observedTimes), last = Math.max(...observedTimes); t <= last; t += bucketMs) {
+    bucketTimes.push(t);
+  }
+  const domain = [Date.parse(health.window_start), Date.parse(health.window_end),
+    ...observedTimes, ...bands.flatMap(band => [band.start, band.end])].filter(Number.isFinite);
+  const min = Math.min(...domain);
+  const max = Math.max(...domain, min + bucketMs);
+  const tickStep = Math.max(bucketMs, Math.ceil((max - min) / (10 * bucketMs)) * bucketMs);
+  const tickClock = new Intl.DateTimeFormat("en-US", daily
+    ? { month: "short", day: "numeric", timeZone: "UTC" }
+    : { weekday: health.period_start === health.period_end ? undefined : "short", hour: "numeric", timeZone: "America/Los_Angeles" });
+  const outageClock = new Intl.DateTimeFormat("en-US", {
+    month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+    timeZone: "America/Los_Angeles", timeZoneName: "short",
+  });
+  const outageBands = {
+    id: "apiHealthOutageBands",
+    beforeDatasetsDraw({ ctx, chartArea, scales }) {
+      ctx.save();
+      for (const band of bands) {
+        const start = scales.x.getPixelForValue(band.start);
+        const end = scales.x.getPixelForValue(band.end);
+        const left = Math.max(chartArea.left, start - Math.max(0, 2 - (end - start)) / 2);
+        const right = Math.min(chartArea.right, Math.max(end, left + 2));
+        ctx.fillStyle = `${band.color}44`;
+        ctx.fillRect(left, chartArea.top, right - left, chartArea.height);
+        ctx.fillStyle = band.color;
+        ctx.fillRect(left, chartArea.bottom - 3, right - left, 3);
+      }
+      ctx.restore();
+    },
+    afterEvent(chart, { event, inChartArea }) {
+      detail.textContent = inChartArea ? bands.filter(band =>
+        event.x >= chart.scales.x.getPixelForValue(band.start) - 2 &&
+        event.x <= chart.scales.x.getPixelForValue(band.end) + 2
+      ).map(band =>
+        `${band.label} · ${(band.end - band.start) / 60_000} min · ${outageClock.formatRange(band.start, band.end)}`
+      ).join(" | ") : "";
+    },
   };
-  const colors = { vehicle_locations: "#1971c2", ridership: "#d97706" };
   const canvas = document.getElementById("api-health-chart");
 
   const draw = (percentile) => {
     if (canvas.apiHealthChart) canvas.apiHealthChart.destroy();
+    detail.textContent = "";
     const metric = `${percentile}_latency_ms`;
     canvas.apiHealthChart = new Chart(canvas.getContext("2d"), {
       type: "line",
+      plugins: [outageBands],
       data: {
-        labels: bucketKeys.map(formatBucket),
-        datasets: sources.map((source, index) => {
-          const byBucket = new Map((source.buckets || []).map((bucket) => [bucket.started_at, bucket]));
-          return {
-            label: apiHealthSourceLabel(source.source),
-            data: bucketKeys.map((key) => byBucket.get(key)?.[metric] ?? null),
-            borderColor: colors[source.source] || ["#7c3aed", "#0f766e"][index % 2],
-            backgroundColor: "transparent",
-            borderWidth: 2.5,
-            pointRadius: daily ? 3 : 1.5,
-            pointHoverRadius: 5,
-            spanGaps: false,
-            tension: 0.22,
-          };
-        }),
+        datasets: feeds.map(feed => ({
+          label: feed.label,
+          data: bucketTimes.map(x => ({ x, y: feed.byTime.get(x)?.[metric] ?? null })),
+          borderColor: feed.color,
+          backgroundColor: "transparent",
+          borderWidth: 2.5,
+          pointRadius: daily ? 3 : 1.5,
+          pointHoverRadius: 5,
+          spanGaps: false,
+          tension: 0.22,
+        })),
       },
       options: {
         maintainAspectRatio: false,
@@ -311,14 +363,25 @@ function renderAPIHealth(health) {
           legend: { position: "bottom", labels: { usePointStyle: true, boxWidth: 8 } },
           tooltip: {
             callbacks: {
-              label: (ctx) => `${ctx.dataset.label}: ${formatAPILatency(ctx.raw)}`,
+              title: ([item]) => tickClock.format(item.parsed.x),
+              label: (ctx) => `${ctx.dataset.label}: ${formatAPILatency(ctx.parsed.y)}`,
             },
           },
         },
         scales: {
           x: {
+            type: "linear",
+            min,
+            max,
             grid: { display: false },
-            ticks: { maxTicksLimit: daily ? 14 : 12, maxRotation: 0 },
+            afterBuildTicks(scale) {
+              const ticks = [];
+              for (let value = Math.ceil(min / tickStep) * tickStep; value <= max; value += tickStep) {
+                ticks.push({ value });
+              }
+              scale.ticks = ticks;
+            },
+            ticks: { maxRotation: 0, callback: (value) => tickClock.format(value) },
             title: { display: true, text: daily ? "Service date" : "Pacific time" },
           },
           y: {

@@ -13,6 +13,8 @@ func TestAssembleAPIHealthStats(t *testing.T) {
 	hour := time.Date(2026, 9, 1, 4, 0, 0, 0, time.UTC)
 	outageStart := time.Date(2026, 8, 31, 16, 5, 0, 0, time.UTC)
 	outageEnd := outageStart.Add(2 * time.Minute)
+	earlierOutage := apiHealthOutage{StartedAt: outageStart.Add(-time.Hour), EndedAt: outageStart.Add(-59 * time.Minute)}
+	longestOutage := apiHealthOutage{StartedAt: outageStart, EndedAt: outageEnd}
 	latency := func(value float64) bigquery.NullFloat64 {
 		return bigquery.NullFloat64{Float64: value, Valid: true}
 	}
@@ -33,6 +35,7 @@ func TestAssembleAPIHealthStats(t *testing.T) {
 			LongestOutageMinutes:   bigquery.NullInt64{Int64: 2, Valid: true},
 			LongestOutageStartedAt: bigquery.NullTimestamp{Timestamp: outageStart, Valid: true},
 			LongestOutageEndedAt:   bigquery.NullTimestamp{Timestamp: outageEnd, Valid: true},
+			Outages:                []apiHealthOutage{earlierOutage, longestOutage},
 		},
 		{
 			Source:             apiSourceRidership,
@@ -79,6 +82,12 @@ func TestAssembleAPIHealthStats(t *testing.T) {
 	if ridership.LongestOutageStartedAt == nil || !ridership.LongestOutageStartedAt.Equal(outageStart) ||
 		ridership.LongestOutageEndedAt == nil || !ridership.LongestOutageEndedAt.Equal(outageEnd) {
 		t.Fatalf("ridership outage window = %v..%v", ridership.LongestOutageStartedAt, ridership.LongestOutageEndedAt)
+	}
+	if len(ridership.Outages) != 2 || ridership.Outages[0] != earlierOutage || ridership.Outages[1] != longestOutage {
+		t.Fatalf("ridership outage windows = %+v", ridership.Outages)
+	}
+	if got.Sources[0].Outages != nil {
+		t.Fatalf("legacy availability should have unknown outage coverage: %+v", got.Sources[0].Outages)
 	}
 	if len(ridership.Buckets) != 1 || !ridership.Buckets[0].StartedAt.Equal(hour) {
 		t.Fatalf("ridership buckets = %+v", ridership.Buckets)
