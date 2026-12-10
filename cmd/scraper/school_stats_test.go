@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"testing"
 	"time"
 
@@ -165,14 +166,12 @@ func TestBuildSchoolStatsClassifiesArrivalAndDeparture(t *testing.T) {
 		ScheduledArrival:   start.Add(-15 * time.Minute),
 	}}
 	departure := start.Add(-40 * time.Minute)
-	delay := 20.0
 	observations := map[string]schoolObservationSummary{
 		"T1": {
-			VehicleID:             "V1",
-			ActualDeparture:       &departure,
-			DepartureConfidence:   departureConfidenceConfirmed,
-			DepartureDelayMinutes: &delay,
-			ObservedRunning:       true,
+			VehicleID:           "V1",
+			ActualDeparture:     &departure,
+			DepartureConfidence: departureConfidenceConfirmed,
+			ObservedRunning:     true,
 		},
 	}
 	probes := map[string][]probe{
@@ -246,5 +245,107 @@ func TestLoadScheduledSchoolTrips(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].TripID != "T1" {
 		t.Fatalf("scheduled trips = %+v, want T1", got)
+	}
+}
+
+func TestSchoolJanuarySignup(t *testing.T) {
+	fixture := func(feedStart, feedVersion, line667Start, line675HighSchool string) []byte {
+		return buildSyntheticGTFSZip(t, func(files map[string]string) {
+			files["feed_info.txt"] = "feed_start_date,feed_version\n" + feedStart + "," + feedVersion + "\n"
+			files["calendar.txt"] = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+				"WKDY,1,1,1,1,1,0,0,20260809,20270403\n"
+			files["trips.txt"] = "trip_id,route_id,service_id\n667AM,667,WKDY\n667PM,667,WKDY\n"
+			files["stop_times.txt"] = "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n" +
+				fmt.Sprintf("667AM,1,5120,%s,%s\n", line667Start, line667Start) +
+				"667AM,2,826,08:07:00,08:07:00\n667AM,3,5362,08:15:00,08:15:00\n" +
+				"667PM,1,826,14:01:00,14:01:00\n667PM,2,5120,14:31:00,14:31:00\n"
+			files["stops.txt"] = "stop_id,stop_name,stop_lat,stop_lon\n5120,Market and 6th,37.96,-122.36\n" +
+				"5562,Richmond BART,37.94,-122.35\n5564,Richmond BART,37.94,-122.35\n" +
+				"826,Ashbury and Eureka,37.91,-122.30\n827,Ashbury and Eureka,37.91,-122.30\n" +
+				"5362,Donal and Norvell,37.92,-122.30\n"
+			for i, clock := range []string{"07:34:00", "07:35:00"} {
+				id := fmt.Sprintf("684AM%d", i)
+				arrival := []string{"08:14:00", "08:15:00"}[i]
+				files["trips.txt"] += id + ",684,WKDY\n"
+				files["stop_times.txt"] += fmt.Sprintf("%s,1,5564,%s,%s\n%s,2,827,%s,%s\n", id, clock, clock, id, arrival, arrival)
+			}
+			for _, id := range []string{"675AM1", "675AM2"} {
+				files["trips.txt"] += id + ",675,WKDY\n"
+				files["stop_times.txt"] += fmt.Sprintf("%s,1,5562,07:29:00,07:29:00\n%s,2,826,%s,%s\n%s,3,5362,08:16:00,08:16:00\n",
+					id, id, line675HighSchool, line675HighSchool, id)
+			}
+		})
+	}
+	fall := fixture("20260809", "S1000256", "07:29:00", "08:08:00")
+	winter := fixture("20270110", "winter-preview-fixture", "07:23:00", "08:07:00")
+	for _, tc := range []struct {
+		firstDay int
+		use      []byte
+		reject   []byte
+		version  string
+		origin   string
+		delay    float64
+		status   string
+	}{
+		{4, fall, winter, "S1000256", "07:29", 11, "within_15_minutes"},
+		{11, winter, fall, "winter-preview-fixture", "07:23", 17, "more_than_15_minutes_late"},
+	} {
+		for i := range 5 {
+			date := civil.Date{Year: 2027, Month: 1, Day: tc.firstDay + i}
+			t.Run(date.String(), func(t *testing.T) {
+				ok, err := schoolGTFSSupportsServiceDate(tc.reject, date)
+				if err != nil || ok {
+					t.Fatalf("wrong signup matched %s: %v, %v", date, ok, err)
+				}
+				ok, err = schoolGTFSSupportsServiceDate(tc.use, date)
+				if err != nil || !ok {
+					t.Fatalf("right signup did not match %s: %v, %v", date, ok, err)
+				}
+				zr := openZipReader(t, tc.use)
+				feed, err := readSchoolGTFSFeed(zr)
+				if err != nil || feed.Version != tc.version {
+					t.Fatalf("feed = %+v, %v; want %s", feed, err, tc.version)
+				}
+				services, err := loadActiveServices(zr, date)
+				if err != nil {
+					t.Fatal(err)
+				}
+				trips, err := loadScheduledSchoolTrips(zr, date, services, schoolDefinitions)
+				if err != nil {
+					t.Fatal(err)
+				}
+				actual := schoolStartTimestamp(date, "07:40")
+				report := buildSchoolStats(date, trips, map[string]schoolObservationSummary{
+					"667AM": {ActualDeparture: &actual, DepartureConfidence: departureConfidenceConfirmed},
+				}, nil, schoolDefinitions)
+				if len(report.Schools) != 2 || report.Schools[0].ScheduledTrips != 3 || report.Schools[1].ScheduledTrips != 2 {
+					t.Fatalf("school trip counts = %+v", report.Schools)
+				}
+				for _, school := range report.Schools {
+					if school.StartTimeLocal != "08:30" {
+						t.Fatalf("%s bell = %s", school.SchoolID, school.StartTimeLocal)
+					}
+					for _, trip := range school.Trips {
+						clocks := map[string][2]string{
+							"667AM": {tc.origin, "08:07"}, "675AM1": {"07:29", "08:16"}, "675AM2": {"07:29", "08:16"},
+							"684AM0": {"07:34", "08:14"}, "684AM1": {"07:35", "08:15"},
+						}
+						want := clocks[trip.TripID]
+						if !trip.ScheduledDeparture.Equal(schoolStartTimestamp(date, want[0])) || !trip.ScheduledArrival.Equal(schoolStartTimestamp(date, want[1])) {
+							t.Fatalf("trip %s times = %s / %s, want %v", trip.TripID, trip.ScheduledDeparture, trip.ScheduledArrival, want)
+						}
+						if trip.TripID == "667AM" && (trip.DepartureStatus != tc.status || trip.DepartureDelayMinutes == nil || *trip.DepartureDelayMinutes != tc.delay) {
+							t.Fatalf("667 departure = %+v, want %s, %.0f minutes", trip, tc.status, tc.delay)
+						}
+					}
+				}
+			})
+		}
+	}
+	for _, day := range []int{10, 18, 19} {
+		date := civil.Date{Year: 2027, Month: 1, Day: day}
+		if anySchoolInSession(date, schoolDefinitions) {
+			t.Fatalf("%s should be excluded by the school calendar", date)
+		}
 	}
 }

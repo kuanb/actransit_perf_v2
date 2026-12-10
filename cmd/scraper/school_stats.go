@@ -31,6 +31,9 @@ const (
 	arrivalConfidenceFirstSeen    = "first_seen_inside_250m"
 )
 
+// The fall booking advertises service through April even though the winter signup starts January 10.
+var schoolWinterSignup = civil.Date{Year: 2027, Month: 1, Day: 10}
+
 type schoolStartPeriod struct {
 	ValidFrom  civil.Date
 	ValidUntil civil.Date
@@ -138,6 +141,8 @@ var schoolDefinitions = []schoolDefinition{
 type schoolStats struct {
 	MethodologyVersion            int              `json:"methodology_version"`
 	ServiceDate                   string           `json:"service_date"`
+	GTFSFeedVersion               string           `json:"gtfs_feed_version,omitempty"`
+	GTFSFeedStartDate             string           `json:"gtfs_feed_start_date,omitempty"`
 	GeneratedAt                   time.Time        `json:"generated_at"`
 	GeofenceRadiusM               float64          `json:"geofence_radius_m"`
 	DepartureLateThresholdMinutes int              `json:"departure_late_threshold_minutes"`
@@ -194,11 +199,10 @@ type scheduledSchoolTrip struct {
 }
 
 type schoolObservationSummary struct {
-	VehicleID             string
-	ActualDeparture       *time.Time
-	DepartureConfidence   string
-	DepartureDelayMinutes *float64
-	ObservedRunning       bool
+	VehicleID           string
+	ActualDeparture     *time.Time
+	DepartureConfidence string
+	ObservedRunning     bool
 }
 
 func generateSchoolStats(ctx context.Context, zr *zip.Reader, serviceDate civil.Date, activeServices map[string]struct{}) (*schoolStats, error) {
@@ -211,6 +215,35 @@ func generateSchoolStats(ctx context.Context, zr *zip.Reader, serviceDate civil.
 			return nil, err
 		}
 		return out, nil
+	}
+	var feed schoolGTFSFeed
+	if zr != nil {
+		var err error
+		feed, err = readSchoolGTFSFeed(zr)
+		if err != nil {
+			return nil, err
+		}
+		if !feed.matchesSignup(serviceDate) {
+			zr = nil
+		}
+	}
+	if zr == nil {
+		body, err := readMatchingGTFSZip(ctx, serviceDate, schoolGTFSSupportsServiceDate)
+		if err != nil {
+			return nil, fmt.Errorf("read school gtfs zip: %w", err)
+		}
+		zr, err = zip.NewReader(bytes.NewReader(body), int64(len(body)))
+		if err != nil {
+			return nil, fmt.Errorf("open school gtfs zip: %w", err)
+		}
+		activeServices, err = loadActiveServices(zr, serviceDate)
+		if err != nil {
+			return nil, fmt.Errorf("active school services: %w", err)
+		}
+		feed, err = readSchoolGTFSFeed(zr)
+		if err != nil {
+			return nil, err
+		}
 	}
 	scheduled, err := loadScheduledSchoolTrips(zr, serviceDate, activeServices, schoolDefinitions)
 	if err != nil {
@@ -236,6 +269,8 @@ func generateSchoolStats(ctx context.Context, zr *zip.Reader, serviceDate civil.
 	}
 
 	out := buildSchoolStats(serviceDate, scheduled, observations, probes, schoolDefinitions)
+	out.GTFSFeedVersion = feed.Version
+	out.GTFSFeedStartDate = feed.StartDate.String()
 	if err := writeSchoolStats(ctx, serviceDate, out); err != nil {
 		return nil, err
 	}
@@ -243,22 +278,47 @@ func generateSchoolStats(ctx context.Context, zr *zip.Reader, serviceDate civil.
 }
 
 func generateSchoolStatsForDate(ctx context.Context, serviceDate civil.Date) (*schoolStats, error) {
-	if !anySchoolInSession(serviceDate, schoolDefinitions) {
-		return generateSchoolStats(ctx, nil, serviceDate, nil)
-	}
-	body, err := readGTFSZipForServiceDate(ctx, serviceDate)
+	return generateSchoolStats(ctx, nil, serviceDate, nil)
+}
+
+type schoolGTFSFeed struct {
+	StartDate civil.Date
+	Version   string
+}
+
+func readSchoolGTFSFeed(zr *zip.Reader) (schoolGTFSFeed, error) {
+	cr, rc, headers, err := openZipCSV(zr, "feed_info.txt")
 	if err != nil {
-		return nil, fmt.Errorf("read gtfs zip: %w", err)
+		return schoolGTFSFeed{}, err
 	}
+	defer rc.Close()
+	idx := headerIndex(headers)
+	row, err := cr.Read()
+	if err != nil {
+		return schoolGTFSFeed{}, fmt.Errorf("read feed_info.txt: %w", err)
+	}
+	start, err := time.Parse("20060102", col(row, idx, "feed_start_date"))
+	if err != nil {
+		return schoolGTFSFeed{}, fmt.Errorf("parse GTFS feed_start_date: %w", err)
+	}
+	return schoolGTFSFeed{StartDate: civil.DateOf(start), Version: col(row, idx, "feed_version")}, nil
+}
+
+func (f schoolGTFSFeed) matchesSignup(serviceDate civil.Date) bool {
+	return serviceDate.Before(schoolWinterSignup) == f.StartDate.Before(schoolWinterSignup)
+}
+
+func schoolGTFSSupportsServiceDate(body []byte, serviceDate civil.Date) (bool, error) {
 	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
 	if err != nil {
-		return nil, fmt.Errorf("open gtfs zip: %w", err)
+		return false, err
 	}
-	activeServices, err := loadActiveServices(zr, serviceDate)
-	if err != nil {
-		return nil, fmt.Errorf("active services: %w", err)
+	feed, err := readSchoolGTFSFeed(zr)
+	if err != nil || !feed.matchesSignup(serviceDate) {
+		return false, err
 	}
-	return generateSchoolStats(ctx, zr, serviceDate, activeServices)
+	services, err := loadActiveServices(zr, serviceDate)
+	return len(services) > 0, err
 }
 
 func validateSchoolDefinitions(definitions []schoolDefinition) error {
@@ -556,7 +616,6 @@ func querySchoolObservations(ctx context.Context, serviceDate civil.Date, tripID
 		  trip_id,
 		  ARRAY_AGG(vehicle_id ORDER BY stop_sequence LIMIT 1)[OFFSET(0)] AS vehicle_id,
 		  MAX(actual_departure) AS actual_departure,
-		  MAX(departure_delay_seconds) AS departure_delay_seconds,
 		  ARRAY_AGG(departure_confidence IGNORE NULLS ORDER BY stop_sequence LIMIT 1)[SAFE_OFFSET(0)] AS departure_confidence,
 		  COUNTIF(actual_arrival IS NOT NULL) > 0 AS observed_running
 		FROM obs
@@ -572,12 +631,11 @@ func querySchoolObservations(ctx context.Context, serviceDate civil.Date, tripID
 	}
 	for {
 		var row struct {
-			TripID                string                 `bigquery:"trip_id"`
-			VehicleID             string                 `bigquery:"vehicle_id"`
-			ActualDeparture       bigquery.NullTimestamp `bigquery:"actual_departure"`
-			DepartureDelaySeconds bigquery.NullInt64     `bigquery:"departure_delay_seconds"`
-			DepartureConfidence   bigquery.NullString    `bigquery:"departure_confidence"`
-			ObservedRunning       bool                   `bigquery:"observed_running"`
+			TripID              string                 `bigquery:"trip_id"`
+			VehicleID           string                 `bigquery:"vehicle_id"`
+			ActualDeparture     bigquery.NullTimestamp `bigquery:"actual_departure"`
+			DepartureConfidence bigquery.NullString    `bigquery:"departure_confidence"`
+			ObservedRunning     bool                   `bigquery:"observed_running"`
 		}
 		err := it.Next(&row)
 		if err == iterator.Done {
@@ -594,10 +652,6 @@ func querySchoolObservations(ctx context.Context, serviceDate civil.Date, tripID
 		if row.ActualDeparture.Valid {
 			value := row.ActualDeparture.Timestamp
 			summary.ActualDeparture = &value
-		}
-		if row.DepartureDelaySeconds.Valid {
-			value := round1(float64(row.DepartureDelaySeconds.Int64) / 60)
-			summary.DepartureDelayMinutes = &value
 		}
 		out[row.TripID] = summary
 	}
@@ -730,11 +784,15 @@ func buildSchoolStats(serviceDate civil.Date, scheduled []scheduledSchoolTrip, o
 			if observation.ActualDeparture != nil {
 				trip.ActualDeparture = observation.ActualDeparture
 				trip.DepartureConfidence = observation.DepartureConfidence
-				trip.DepartureDelayMinutes = observation.DepartureDelayMinutes
+				if !scheduledTrip.ScheduledDeparture.IsZero() {
+					delay := observation.ActualDeparture.Sub(scheduledTrip.ScheduledDeparture)
+					minutes := round1(float64(int64(delay.Seconds())) / 60)
+					trip.DepartureDelayMinutes = &minutes
+				}
 				switch {
 				case observation.DepartureConfidence != departureConfidenceConfirmed:
 					trip.DepartureStatus = "uncertain"
-				case observation.DepartureDelayMinutes != nil && *observation.DepartureDelayMinutes > float64(schoolDepartureLateThreshold/time.Minute):
+				case trip.DepartureDelayMinutes != nil && *trip.DepartureDelayMinutes > float64(schoolDepartureLateThreshold/time.Minute):
 					trip.DepartureStatus = "more_than_15_minutes_late"
 				default:
 					trip.DepartureStatus = "within_15_minutes"
