@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -25,6 +26,8 @@ const (
 	statsArchivePrefix              = "stats/"
 	limitedRouteScheduledRunsPerDay = 10
 )
+
+var errNoGTFSForServiceDate = errors.New("no current or archived GTFS feed matches the service date")
 
 type dailyStats struct {
 	MethodologyVersion   int                 `json:"methodology_version"`
@@ -363,7 +366,10 @@ func generateDailyStats(ctx context.Context, serviceDate civil.Date) (*dailyStat
 		return nil, fmt.Errorf("query api health: %w", err)
 	}
 	if _, err := generateSchoolStats(ctx, zr, serviceDate, activeServices); err != nil {
-		return nil, fmt.Errorf("generate school stats: %w", err)
+		if !errors.Is(err, errNoGTFSForServiceDate) {
+			return nil, fmt.Errorf("generate school stats: %w", err)
+		}
+		slog.Warn("school stats waiting for GTFS signup", "service_date", serviceDate.String(), "err", err)
 	}
 
 	out := &dailyStats{
@@ -499,11 +505,15 @@ func readGTFSCurrentZip(ctx context.Context) ([]byte, error) {
 }
 
 func readGTFSZipForServiceDate(ctx context.Context, serviceDate civil.Date) ([]byte, error) {
+	return readMatchingGTFSZip(ctx, serviceDate, gtfsSupportsServiceDate)
+}
+
+func readMatchingGTFSZip(ctx context.Context, serviceDate civil.Date, matches func([]byte, civil.Date) (bool, error)) ([]byte, error) {
 	current, err := readGTFSCurrentZip(ctx)
 	if err != nil {
 		return nil, err
 	}
-	supported, err := gtfsSupportsServiceDate(current, serviceDate)
+	supported, err := matches(current, serviceDate)
 	if err != nil {
 		return nil, fmt.Errorf("inspect %s: %w", gtfsCurrentKey, err)
 	}
@@ -535,7 +545,7 @@ func readGTFSZipForServiceDate(ctx context.Context, serviceDate civil.Date) ([]b
 		if !exists {
 			continue
 		}
-		supported, err := gtfsSupportsServiceDate(body, serviceDate)
+		supported, err := matches(body, serviceDate)
 		if err != nil {
 			return nil, fmt.Errorf("inspect %s: %w", key, err)
 		}
@@ -544,7 +554,7 @@ func readGTFSZipForServiceDate(ctx context.Context, serviceDate civil.Date) ([]b
 			return body, nil
 		}
 	}
-	return nil, fmt.Errorf("no current or archived GTFS feed covers %s", serviceDate)
+	return nil, fmt.Errorf("%w: %s", errNoGTFSForServiceDate, serviceDate)
 }
 
 func gtfsSupportsServiceDate(body []byte, serviceDate civil.Date) (bool, error) {
